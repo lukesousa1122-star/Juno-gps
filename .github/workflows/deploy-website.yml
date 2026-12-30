@@ -1,4 +1,4 @@
-name: Deploy JUNO Website
+name: Publish JUNO Website
 
 on:
   push:
@@ -7,79 +7,55 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
-  group: juno-website
+  group: juno-website-deployment
   cancel-in-progress: true
 
 jobs:
   deploy:
-    name: Publish JUNO Website
+    name: Deploy JUNO Website
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Validate Website Files
+      - name: Validate Website
         run: |
-          set -e
+          set -euo pipefail
 
-          test -f index.html || {
-            echo "::error::index.html is missing from repository root"
+          if [ ! -f "index.html" ]; then
+            echo "::error::index.html not found in repository root."
             exit 1
-          }
+          fi
 
-          echo "JUNO website entry point found."
-
-          for file in styles.css app.js; do
-            if [ ! -f "$file" ]; then
-              echo "::warning::$file is missing"
-            fi
-          done
+          echo "JUNO website files validated."
 
       - name: Prepare Website
         run: |
-          mkdir -p _site
-
-          cp -a index.html _site/
+          mkdir -p public
+          cp index.html public/
 
           for file in styles.css app.js manifest.webmanifest sw.js; do
             if [ -f "$file" ]; then
-              cp "$file" _site/
+              cp "$file" public/
             fi
           done
 
-          for dir in assets images fonts; do
+          for dir in assets images; do
             if [ -d "$dir" ]; then
-              cp -a "$dir" _site/
+              cp -r "$dir" public/
             fi
           done
 
-          for file in favicon-32.png favicon-64.png icon-192.png icon-512.png apple-touch-icon.png logo.svg juno-mark.svg; do
-            if [ -f "$file" ]; then
-              cp "$file" _site/
-            fi
-          done
+          touch public/.nojekyll
 
-          touch _site/.nojekyll
-
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload Website
-        uses: actions/upload-pages-artifact@v3
+      - name: Deploy to GitHub Pages
+        uses: peaceiris/actions-gh-pages@v4
         with:
-          path: _site
-
-      - name: Deploy Website
-        id: deployment
-        uses: actions/deploy-pages@v4
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: ./public
+          force_orphan: true
