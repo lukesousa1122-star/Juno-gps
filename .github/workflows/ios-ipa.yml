@@ -1,15 +1,10 @@
-name: Juno - iOS IPA Build
+name: Build JUNO iOS IPA
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - main
-    paths:
-      - '**.swift'
-      - 'project.yml'
-      - 'AppIcon.png'
-      - '.github/workflows/ios-ipa.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compile Juno and Create IPA
+    name: Build JUNO IPA
     runs-on: macos-15
     timeout-minutes: 45
 
@@ -30,63 +25,95 @@ jobs:
 
       - name: Select Xcode
         run: |
-          sudo xcode-select -s /Applications/Xcode.app
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer 2>/dev/null || true
           xcodebuild -version
 
       - name: Install XcodeGen
         run: |
-          brew install xcodegen
-          xcodegen version
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
 
       - name: Validate Project Configuration
         run: |
-          test -f project.yml || {
-            echo "ERROR: project.yml not found"
+          set -euo pipefail
+
+          SPEC="app/ios/project.yml"
+
+          if [ ! -f "$SPEC" ]; then
+            echo "::error::Missing $SPEC"
             exit 1
-          }
+          fi
+
+          echo "Project configuration found."
 
       - name: Generate Xcode Project
         run: |
-          xcodegen generate
-          test -d Juno.xcodeproj
+          set -euo pipefail
+
+          cd app/ios
+          xcodegen generate --spec project.yml
+
+          if [ ! -d "Juno.xcodeproj" ]; then
+            echo "::error::Juno.xcodeproj was not generated."
+            exit 1
+          fi
 
       - name: Resolve Dependencies
         run: |
+          set -euo pipefail
+
           xcodebuild \
             -resolvePackageDependencies \
-            -project Juno.xcodeproj
+            -project app/ios/Juno.xcodeproj \
+            -scheme Juno
 
-      - name: Build Juno
+      - name: Build iOS Application
         run: |
+          set -euo pipefail
+
           xcodebuild \
-            -project Juno.xcodeproj \
+            -project app/ios/Juno.xcodeproj \
             -scheme Juno \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
-            -derivedDataPath build/DerivedData \
+            -derivedDataPath "$RUNNER_TEMP/JUNO-DerivedData" \
             CODE_SIGNING_ALLOWED=NO \
-            build
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
 
       - name: Package IPA
         run: |
-          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/Juno.app"
+          set -euo pipefail
 
-          if [ ! -d "$APP_PATH" ]; then
-            echo "ERROR: Juno.app was not generated"
+          APP="$RUNNER_TEMP/JUNO-DerivedData/Build/Products/Release-iphoneos/Juno.app"
+          OUTPUT="$RUNNER_TEMP/JUNO-IPA"
+
+          if [ ! -d "$APP" ]; then
+            echo "::error::Juno.app was not created. Check the build output."
             exit 1
           fi
 
-          mkdir -p build/Payload
-          cp -R "$APP_PATH" build/Payload/Juno.app
+          mkdir -p "$OUTPUT/Payload"
+          cp -R "$APP" "$OUTPUT/Payload/Juno.app"
 
-          cd build
-          zip -r Juno.ipa Payload
+          cd "$OUTPUT"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/JUNO.ipa" Payload
 
-      - name: Upload Juno IPA
+          if [ ! -s "$GITHUB_WORKSPACE/JUNO.ipa" ]; then
+            echo "::error::IPA packaging failed."
+            exit 1
+          fi
+
+          echo "IPA created successfully."
+
+      - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Juno-iOS-IPA
-          path: build/Juno.ipa
+          name: JUNO-iOS-IPA
+          path: JUNO.ipa
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
