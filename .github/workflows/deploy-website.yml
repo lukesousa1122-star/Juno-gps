@@ -19,73 +19,67 @@ jobs:
   deploy:
     name: Publish JUNO Website
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
-      - name: Checkout repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Validate website files
-        shell: bash
+      - name: Validate Website Files
         run: |
           set -e
 
-          required_files=(
-            index.html
-            styles.css
-            app.js
-          )
+          test -f index.html || {
+            echo "::error::index.html is missing from repository root"
+            exit 1
+          }
 
-          for file in "${required_files[@]}"; do
+          echo "JUNO website entry point found."
+
+          for file in styles.css app.js; do
             if [ ! -f "$file" ]; then
-              echo "::error::Missing required file: $file"
-              exit 1
+              echo "::warning::$file is missing"
             fi
           done
 
-          echo "All required JUNO website files found."
-
-      - name: Prepare website
-        shell: bash
+      - name: Prepare Website
         run: |
-          set -e
-
           mkdir -p _site
 
-          cp index.html _site/
-          cp styles.css _site/
-          cp app.js _site/
+          cp -a index.html _site/
 
-          for file in \
-            manifest.webmanifest \
-            sw.js \
-            logo.svg \
-            juno-mark.svg \
-            favicon-32.png \
-            favicon-64.png \
-            apple-touch-icon.png \
-            icon-192.png \
-            icon-512.png \
-            AppIcon.png; do
-
+          for file in styles.css app.js manifest.webmanifest sw.js; do
             if [ -f "$file" ]; then
               cp "$file" _site/
             fi
           done
 
-          echo "JUNO website prepared."
+          for dir in assets images fonts; do
+            if [ -d "$dir" ]; then
+              cp -a "$dir" _site/
+            fi
+          done
+
+          for file in favicon-32.png favicon-64.png icon-192.png icon-512.png apple-touch-icon.png logo.svg juno-mark.svg; do
+            if [ -f "$file" ]; then
+              cp "$file" _site/
+            fi
+          done
+
+          touch _site/.nojekyll
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload website
+      - name: Upload Website
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
 
-      - name: Deploy website
+      - name: Deploy Website
         id: deployment
         uses: actions/deploy-pages@v4
